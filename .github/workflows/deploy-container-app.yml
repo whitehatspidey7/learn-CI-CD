@@ -1,0 +1,54 @@
+name: Deploy Node.js app to Azure Container Apps
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Sign in to Azure
+        uses: azure/login@v3
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Build and deploy container
+        uses: azure/container-apps-deploy-action@v1
+        with:
+          appSourcePath: ${{ github.workspace }}
+          dockerfilePath: Dockerfile
+          acrName: ${{ vars.ACR_NAME }}
+          containerAppName: ${{ vars.ACA_APP_NAME }}
+          resourceGroup: ${{ vars.ACA_RESOURCE_GROUP }}
+          containerAppEnvironment: ${{ vars.ACA_ENVIRONMENT }}
+          targetPort: 3000
+          ingress: external
+          environmentVariables: PORT=3000
+          disableTelemetry: true
+
+      - name: Configure runtime secret
+        env:
+          APP_SECRET: ${{ secrets.APP_SECRET }}
+        shell: bash
+        run: |
+          az containerapp secret set \
+            --name "${{ vars.ACA_APP_NAME }}" \
+            --resource-group "${{ vars.ACA_RESOURCE_GROUP }}" \
+            --secrets "app-secret=$APP_SECRET" \
+            --output none
+
+          az containerapp update \
+            --name "${{ vars.ACA_APP_NAME }}" \
+            --resource-group "${{ vars.ACA_RESOURCE_GROUP }}" \
+            --set-env-vars "APP_SECRET=secretref:app-secret" "PORT=3000" \
+            --min-replicas 0 \
+            --max-replicas 1
